@@ -1,0 +1,67 @@
+======================================================================
+Agent API Test Report
+======================================================================
+Total: 34 tests
+Passed: 24
+Failed: 10
+Errors: 0
+Skipped: 0
+Pass Rate: 70.6%
+
+[Normal Tests]
+----------------------------------------------------------------------
+  [FAIL] check_config
+      Error: Expected success=True, got False
+  [OK] list_styles
+  [OK] get_style
+  [OK] set_style
+  [OK] list_topics
+  [OK] get_pending_count
+
+[Boundary Tests]
+----------------------------------------------------------------------
+  [OK] write_empty_topic
+  [OK] write_long_topic
+  [OK] write_special_chars
+  [FAIL] set_invalid_style
+      Error: Expected success=False, got True
+  [FAIL] set_empty_style
+      Error: Expected success=False, got True
+  [OK] add_empty_topic
+  [OK] add_long_topic
+  [OK] delete_nonexistent
+  [OK] add_invalid_date
+
+[Security Tests]
+----------------------------------------------------------------------
+  [OK] sql_injection_name
+  [OK] sql_injection_date
+  [OK] xss_attack
+  [OK] path_traversal
+  [OK] command_injection
+  [FAIL] fake_credentials
+      Error: Expected success=False, got True
+  [FAIL] empty_credentials
+      Error: Expected success=False, got True
+  [FAIL] oversized_credentials
+      Error: Expected success=False, got True
+  [OK] malicious_content
+  [OK] malicious_file
+
+[Exception Tests]
+----------------------------------------------------------------------
+  [OK] write_none_topic
+  [OK] add_none_topic
+  [FAIL] set_none_style
+      Error: Expected success=False, got True
+  [FAIL] delete_invalid_id
+      Error: Expected success=False, got True
+  [FAIL] delete_negative_id
+      Error: Expected success=False, got True
+  [FAIL] delete_zero_id
+      Error: Expected success=False, got True
+  [OK] list_invalid_status
+  [OK] write_conflict_args
+  [OK] write_nonexistent_file
+
+======================================================================

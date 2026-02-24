@@ -1,0 +1,6 @@
+# 公众号写作助手 - 排版风格配置
+default_style = business
+total_articles = 0
+last_used_style = default
+last_used_date = 2026-02-24
+style_history = default,business
