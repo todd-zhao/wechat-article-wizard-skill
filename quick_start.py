@@ -166,37 +166,40 @@ async def generate_article(topic, no_publish=False, article_content=None, style:
         print(f"\n开始生成文章：{topic}")
         print("-" * 50)
 
-    config = load_settings()
+    # 使用管道模块
+    from src.article_pipeline import run_article_pipeline
 
-    required = ["CHERRY_API_KEY", "WRITER_MODEL"]
-    for key in required:
-        if key not in config:
-            print(f"[ERROR] 缺少配置：{key}")
-            return
+    result = await run_article_pipeline(
+        topic=topic,
+        style=style,
+        no_publish=no_publish,
+        content=article_content,
+        quiet=quiet
+    )
 
-    writer_prompt = load_prompt_file("writer_agent.md")
-    strategy = load_prompt_file("account_strategy.md")
+    if result.get("success"):
+        data = result.get("data", {})
+        draft_id = data.get("draft_id")
+        resource_dir = data.get("resource_dir")
 
-    # 检查账号定位是否已设置
-    if not strategy or len(strategy) < 50:
-        print("\n[ERROR] 账号定位未设置！")
-        print("\n💡 请先设置账号定位，再开始写作")
-        print("\n方法 1：运行以下命令引导设置")
-        print("   python tools/auto_setup.py")
-        print("\n方法 2：直接编辑 prompts/account_strategy.md 文件")
-        print("   填写您的目标读者、核心价值、账号人格等信息")
-        return
+        if no_publish:
+            if quiet:
+                print("  ✓ 已跳过微信发布")
+            else:
+                print("\n[INFO] 已跳过微信发布")
 
-    # 判断是否使用外部传入的文章内容
-    if article_content:
-        if not quiet:
-            print("[1/4] 使用外部传入的文章内容...")
-        article = article_content
-        if quiet:
-            print("  ✓ 文章内容已加载")
-        else:
-            print(f"   完成！文章长度：{len(article)} 字")
+        if draft_id:
+            if quiet:
+                print(f"  ✓ 发布完成！草稿 ID: {draft_id}")
+            else:
+                print(f"\n[SUCCESS] 文章生成完成！")
+                print(f"   微信草稿 ID: {draft_id}")
+                print(f"   登录 https://mp.weixin.qq.com/ 查看草稿")
+        elif resource_dir:
+            if not quiet:
+                print(f"\n[INFO] 文章已保存到：{resource_dir}")
     else:
+        print(f"   [ERROR] {result.get('message', result.get('error', '未知错误'))}")
         system = f"""{writer_prompt}
 
 【最高优先级 - 账号定位必须严格遵守】

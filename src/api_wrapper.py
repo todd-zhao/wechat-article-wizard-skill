@@ -11,7 +11,7 @@ import os
 import sys
 from pathlib import Path
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Optional
 
 # 自动获取 Skill 包根目录（基于当前文件位置）
 # 这样无论 Skill 包部署在哪里都能正确工作
@@ -129,6 +129,17 @@ class WeChatArticleAPI:
                 if "[ERR]" in status or "未配置" in status or "未设置" in status or "无选题" in status:
                     missing_items.append(f"{name} {status}")
 
+            # 检查 IP 白名单问题（仅当基础配置已完成时）
+            ip_whitelist_issue = self._check_ip_whitelist_and_update_details(config_details)
+            if ip_whitelist_issue:
+                # 将 IP 白名单问题添加到缺失项
+                missing_items.append(ip_whitelist_issue)
+                # 在配置详情中也标记
+                config_details["IP白名单"] = {
+                    "status": "[ERR] " + ip_whitelist_issue,
+                    "value": "需要添加"
+                }
+
             # 判断是否所有配置都通过
             is_ready = len(missing_items) == 0
 
@@ -155,7 +166,8 @@ class WeChatArticleAPI:
                             "微信 AppSecret": "同上页面，点击'重置'生成新的密钥（需管理员扫码）",
                             "CherryStudio API Key": "注册 CherryStudio → 登录后在设置中生成 API Key",
                             "账号定位": "提供账号定位信息后由 Agent 配置",
-                            "选题计划": "提供选题主题后由 Agent 添加"
+                            "选题计划": "提供选题主题后由 Agent 添加",
+                            "IP白名单": "登录微信开发者平台 → 开发管理 → IP白名单 → 添加服务器公网IP"
                         }
                     }
                 )
@@ -165,6 +177,72 @@ class WeChatArticleAPI:
                 message=f"检查失败：{str(e)}",
                 error_code="CHECK_ERROR"
             )
+
+    def _check_ip_whitelist_and_update_details(self, config_details: dict) -> Optional[str]:
+        """
+        检查 IP 白名单问题并更新配置详情
+
+        Returns:
+            Optional[str]: 如果有问题返回描述，否则返回 None
+        """
+        try:
+            from src.config import Config
+            import httpx
+
+            app_id = Config.WECHAT_APP_ID
+            app_secret = Config.WECHAT_APP_SECRET
+
+            # 检查凭证是否已配置
+            invalid_wechat_values = ["", "your_app_id_here", "your_app_secret_here",
+                                     "test_appid", "test_secret", "fake_appid", "fake_secret"]
+
+            if not app_id or app_id in invalid_wechat_values:
+                return None
+            if not app_secret or app_secret in invalid_wechat_values:
+                return None
+
+            # 尝试获取 access_token
+            url = f"https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid={app_id}&secret={app_secret}"
+
+            try:
+                response = httpx.get(url, timeout=10.0)
+                data = response.json()
+
+                if "access_token" in data:
+                    # 成功，标记为已检查
+                    config_details["IP白名单"] = {
+                        "status": "✓ 已通过",
+                        "value": "已验证"
+                    }
+                    return None
+
+                # 检查错误码
+                errcode = data.get("errcode")
+                errmsg = data.get("errmsg", "")
+
+                if errcode == 40164:
+                    return "IP 未在微信白名单中"
+                elif errcode == 40202:
+                    return "IP 白名单为空，请添加服务器IP"
+                elif errcode == -1:
+                    return "微信 API 服务异常（可能 IP 未在白名单）"
+                else:
+                    # 其他错误，不阻断流程
+                    config_details["IP白名单"] = {
+                        "status": "? 未确定",
+                        "value": errmsg[:30] if errmsg else "需手动验证"
+                    }
+                    return None
+
+            except Exception as e:
+                config_details["IP白名单"] = {
+                    "status": "? 检查失败",
+                    "value": str(e)[:30]
+                }
+                return None
+
+        except Exception:
+            return None
 
     def _get_config_details(self) -> dict:
         """获取配置详细信息"""
@@ -351,6 +429,102 @@ class WeChatArticleAPI:
                 success=False,
                 message=f"检查账号定位失败：{str(e)}",
                 error_code="STRATEGY_CHECK_ERROR"
+            )
+
+    def set_strategy(
+        self,
+        target_readers: str = None,
+        core_value: str = None,
+        persona: str = None,
+        writing_style: str = None,
+        content_themes: str = None,
+        business_relation: str = None,
+        from_file: str = None
+    ) -> APIResponse:
+        """
+        设置账号定位
+
+        Args:
+            target_readers: 目标读者（谁在读你的文章）
+            core_value: 核心价值（你能提供什么独特价值）
+            persona: 账号人格（希望以什么形象示人）
+            writing_style: 写作风格偏好
+            content_themes: 内容主题方向
+            business_relation: 业务/产品关联
+            from_file: 从文件读取账号定位内容（优先）
+
+        Returns:
+            APIResponse: 设置结果
+        """
+        try:
+            strategy_file = Path(__file__).parent.parent / "prompts" / "account_strategy.md"
+
+            # 如果指定了从文件读取
+            if from_file:
+                if not os.path.exists(from_file):
+                    return APIResponse(
+                        success=False,
+                        message=f"文件不存在：{from_file}",
+                        error_code="FILE_NOT_FOUND"
+                    )
+                with open(from_file, "r", encoding="utf-8") as f:
+                    content = f.read()
+
+                if len(content) < 50:
+                    return APIResponse(
+                        success=False,
+                        message="文件内容太少，请提供完整的账号定位信息",
+                        error_code="CONTENT_TOO_SHORT"
+                    )
+            else:
+                # 从参数构建账号定位内容
+                if not any([target_readers, core_value, persona, writing_style, content_themes, business_relation]):
+                    return APIResponse(
+                        success=False,
+                        message="请提供账号定位信息，或使用 --from-file 参数从文件读取",
+                        error_code="NO_CONTENT"
+                    )
+
+                # 构建账号定位内容
+                sections = []
+
+                if target_readers:
+                    sections.append(f"## 目标读者\n{target_readers}")
+                if core_value:
+                    sections.append(f"## 核心价值\n{core_value}")
+                if persona:
+                    sections.append(f"## 账号人格\n{persona}")
+                if writing_style:
+                    sections.append(f"## 写作风格\n{writing_style}")
+                if content_themes:
+                    sections.append(f"## 内容主题\n{content_themes}")
+                if business_relation:
+                    sections.append(f"## 业务/产品关联\n{business_relation}")
+
+                content = "\n\n".join(sections)
+
+            # 确保目录存在
+            strategy_file.parent.mkdir(parents=True, exist_ok=True)
+
+            # 写入文件
+            with open(strategy_file, "w", encoding="utf-8") as f:
+                f.write(content)
+
+            return APIResponse(
+                success=True,
+                message="账号定位已设置",
+                data={
+                    "is_configured": True,
+                    "file_path": str(strategy_file),
+                    "content_length": len(content)
+                }
+            )
+
+        except Exception as e:
+            return APIResponse(
+                success=False,
+                message=f"设置账号定位失败：{str(e)}",
+                error_code="STRATEGY_SET_ERROR"
             )
 
     # ========== 文章写作接口 ==========

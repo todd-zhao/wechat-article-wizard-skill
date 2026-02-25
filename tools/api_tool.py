@@ -152,6 +152,60 @@ def cmd_check_strategy(args):
         api.close()
 
 
+def cmd_set_strategy(args):
+    """设置账号定位"""
+    api = WeChatArticleAPI(quiet=not args.verbose)
+    try:
+        response = api.set_strategy(
+            target_readers=args.target_readers,
+            core_value=args.core_value,
+            persona=args.persona,
+            writing_style=args.writing_style,
+            content_themes=args.content_themes,
+            business_relation=args.business_relation,
+            from_file=args.from_file
+        )
+
+        if response.success:
+            print("\n" + "=" * 70)
+            print("   账号定位设置成功")
+            print("=" * 70)
+            print(f"\n[OK] {response.message}")
+
+            data = response.data or {}
+            file_path = data.get("file_path", "")
+            if file_path:
+                print(f"\n文件位置: {file_path}")
+
+            if args.verbose:
+                print(f"\n内容长度: {data.get('content_length', 0)} 字符")
+
+            print("\n您现在可以开始写作了:")
+            print("   python tools/api_tool.py write \"文章主题\"")
+            print("=" * 70 + "\n")
+        else:
+            print(f"[ERROR] {response.message}")
+            if response.error_code:
+                print(f"  错误代码: {response.error_code}")
+            # 显示帮助信息
+            if response.error_code == "NO_CONTENT":
+                print("\n请提供账号定位信息，例如:")
+                print("  python tools/api_tool.py set-strategy \\")
+                print("    --target-readers \"25-35岁职场人士\" \\")
+                print("    --core-value \"职场成长与效率提升\" \\")
+                print("    --persona \"专业、友善、乐于分享的职场导师\"")
+                print("\n或从文件读取:")
+                print("  python tools/api_tool.py set-strategy --from-file my_strategy.md")
+            return 1
+
+        return 0
+    except Exception as e:
+        print(f"\n[ERR] 设置账号定位失败: {str(e)}")
+        return 1
+    finally:
+        api.close()
+
+
 def cmd_setup(args):
     """配置账号"""
     api = WeChatArticleAPI(quiet=not args.verbose)
@@ -312,6 +366,17 @@ def main():
     # check-strategy 命令
     check_strategy_parser = subparsers.add_parser("check-strategy", help="检查账号定位")
     check_strategy_parser.set_defaults(func=cmd_check_strategy)
+
+    # set-strategy 命令
+    set_strategy_parser = subparsers.add_parser("set-strategy", help="设置账号定位")
+    set_strategy_parser.add_argument("--target-readers", "-r", help="目标读者")
+    set_strategy_parser.add_argument("--core-value", "-v", help="核心价值")
+    set_strategy_parser.add_argument("--persona", "-p", help="账号人格")
+    set_strategy_parser.add_argument("--writing-style", "-s", help="写作风格")
+    set_strategy_parser.add_argument("--content-themes", "-t", help="内容主题")
+    set_strategy_parser.add_argument("--business-relation", "-b", help="业务/产品关联")
+    set_strategy_parser.add_argument("--from-file", "-f", help="从文件读取账号定位内容")
+    set_strategy_parser.set_defaults(func=cmd_set_strategy)
 
     # setup 命令
     setup_parser = subparsers.add_parser("setup", help="配置账号凭证")
